@@ -1,0 +1,92 @@
+---
+import { PROFILE } from '../content/profile';
+import { away } from '../lib/links';
+---
+
+<section class="hero" aria-labelledby="hero-title">
+	<p class="label">
+		<span class="long">{PROFILE.eyebrow}</span><span class="short">{PROFILE.eyebrowShort}</span>
+	</p>
+	<h1 id="hero-title" class="display title">
+		{PROFILE.headline.lead} <span class="accent">{PROFILE.headline.accent}</span>
+	</h1>
+	<p class="summary">{PROFILE.summary}</p>
+	<div class="actions">
+		<a href={PROFILE.cv} class="btn btn-primary" {...away(PROFILE.cv)}>Download CV</a>
+		<a href="#work" class="btn more">See the work ↓</a>
+		<a href={`mailto:${PROFILE.email}`} class="btn mail">Email</a>
+	</div>
+</section>
+
+<style>
+	.hero {
+		display: flex;
+		flex-direction: column;
+		gap: 1.375rem;
+		padding-block: 3.5rem 4.5rem;
+	}
+
+	.long {
+		display: none;
+	}
+
+	/* "end to end." always lands as one line rather than leaving "end." alone. */
+	.title .accent {
+		white-space: nowrap;
+	}
+
+	.title {
+		font-size: clamp(3.5rem, 14vw, 8rem);
+		line-height: 0.92;
+		letter-spacing: -0.05em;
+		max-width: 11ch;
+	}
+
+	.summary {
+		font-size: clamp(1.0625rem, 1.6vw, 1.375rem);
+		line-height: 1.5;
+		color: var(--muted);
+		max-width: 44ch;
+	}
+
+	.actions {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.625rem;
+		margin-top: 0.5rem;
+	}
+
+	.more {
+		display: none;
+	}
+
+	@media (min-width: 48rem) {
+		.hero {
+			gap: 2.25rem;
+			padding-block: 7.5rem 8.75rem;
+		}
+
+		.long {
+			display: inline;
+		}
+
+		.short {
+			display: none;
+		}
+
+		.actions {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.75rem;
+			margin-top: 0;
+		}
+
+		.more {
+			display: inline-flex;
+		}
+
+		.mail {
+			display: none;
+		}
+	}
+</style>

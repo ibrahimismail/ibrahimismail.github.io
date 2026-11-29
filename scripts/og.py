@@ -1,18 +1,17 @@
 """
-Renders public/og.png — the link-preview card — from code rather than from a model.
+Renders the link-preview card, light mode, from the site's own tokens and faces: the header
+wordmark "Ibrahim Ismail." set large, and the "II." monogram signing off the footer.
 
-    python3 scripts/og.py public/og.png
+    python3 scripts/og.py public/og-v2.png
 
-Rendered, not generated, for the reason the plan gives: a card drawn from the same tokens and
-the same faces as the site is always current and always on-brand, where a generated image drifts
-the moment the copy changes.
+Previews are cached for weeks: when the card changes, write it under a new filename and point
+the `image` default in src/components/Head.astro at it.
 
-It draws in the site's real faces. @fontsource ships woff2 only and FreeType — which is what
-Pillow draws through — cannot read it, so the two faces are decompressed to temporary ttf first.
-That needs fonttools and brotli, which are dev-only: nothing here runs at build or at runtime.
+@fontsource ships woff2 only and FreeType (Pillow) cannot read it, so the faces are decompressed
+to temporary ttf first. That needs fonttools and brotli — dev-only, nothing here runs at build.
 """
 
-from __future__ import annotations  # the system python here is 3.9
+from __future__ import annotations
 
 import sys
 import tempfile
@@ -21,23 +20,19 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else 'public/og.png')
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else 'public/og-v2.png')
 ROOT = Path(__file__).resolve().parent.parent
 FONTS = ROOT / 'node_modules' / '@fontsource-variable'
 
 W, H = 1200, 630
-INK = '#1b1e24'
-SURFACE = '#21252b'
-GRID = '#20242b'
-HI = '#d7dae0'
-LO = '#90949d'
-ACCENT = '#61afef'
-KEY = '#c678dd'
-ADD = '#98c379'
+PAPER = '#faf9f6'   # light --bg
+INK = '#141519'     # light --ink
+MUTED = '#5a5f6a'   # light --muted
+LINE = '#d6d3cb'    # light --line-2
+ACCENT = '#6b4fd8'  # light --accent
 
 
-def face(package: str, filename: str, size: int, weight: float | None = None):
-    """A woff2 from node_modules, decompressed to ttf and loaded at `size`."""
+def face(package: str, filename: str, size: int, weight: float):
     source = FONTS / package / 'files' / filename
     target = Path(tempfile.gettempdir()) / f'{source.stem}.ttf'
     if not target.exists():
@@ -45,63 +40,68 @@ def face(package: str, filename: str, size: int, weight: float | None = None):
         font.flavor = None
         font.save(str(target))
     loaded = ImageFont.truetype(str(target), size)
-    if weight is not None:
-        try:
-            loaded.set_variation_by_axes([weight])
-        except Exception:
-            pass  # A static build of the face is fine; it just ignores the axis.
+    try:
+        loaded.set_variation_by_axes([weight])
+    except Exception:
+        pass
     return loaded
 
 
-display = face('bricolage-grotesque', 'bricolage-grotesque-latin-wght-normal.woff2', 86, 600)
-mono = face('jetbrains-mono', 'jetbrains-mono-latin-wght-normal.woff2', 25, 400)
-mono_sm = face('jetbrains-mono', 'jetbrains-mono-latin-wght-normal.woff2', 21, 400)
+NAME_SIZE = 172
+name = face('space-grotesk', 'space-grotesk-latin-wght-normal.woff2', NAME_SIZE, 700)
+line = face('space-grotesk', 'space-grotesk-latin-wght-normal.woff2', 38, 500)
+mono = face('jetbrains-mono', 'jetbrains-mono-latin-wght-normal.woff2', 20, 400)
 
-im = Image.new('RGB', (W, H), INK)
+
+def spaced(d: ImageDraw.ImageDraw, xy, text: str, font, fill, tracking: float) -> float:
+    """Text with letter-spacing (positive for labels, negative for display). Returns end x."""
+    x, y = xy
+    for ch in text:
+        d.text((x, y), ch, font=font, fill=fill)
+        x += d.textlength(ch, font=font) + tracking
+    return x
+
+
+def monogram(im: Image.Image, right: float, baseline: float, cap: float) -> None:
+    """
+    The header's folded "II." from Space Grotesk Bold's geometry (see scripts/favicon.py),
+    drawn at 4x on its own layer and scaled down so the dot stays round at this small size.
+    """
+    k = cap / 700
+    step = 264 - 30  # advance plus tracking; no word space when folded
+    width = (2 * step + 149 + 95 - 66) * k
+    height = (700 + 14) * k
+    q = 4
+    layer = Image.new('RGBA', (round(width * q) + 4, round(height * q) + 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    x = -66 * k
+    base = 700 * k
+    for colour in (INK, ACCENT):
+        d.rectangle([(x + 66 * k) * q, 0, (x + 198 * k) * q, base * q], fill=colour)
+        x += step * k
+    cx, cy, r = x + 149 * k, base - 81 * k, 95 * k
+    d.ellipse([(cx - r) * q, (cy - r) * q, (cx + r) * q, (cy + r) * q], fill=ACCENT)
+    small = layer.resize((layer.width // q, layer.height // q), Image.LANCZOS)
+    im.paste(small, (round(right - width), round(baseline - base)), small)
+
+
+im = Image.new('RGB', (W, H), PAPER)
 d = ImageDraw.Draw(im)
+PAD = 80
 
-# The hairline grid the page wears, and the accent rule down the edge.
-for x in range(0, W, 60):
-    d.line([(x, 0), (x, H)], fill=GRID, width=1)
-for y in range(0, H, 60):
-    d.line([(0, y), (W, y)], fill=GRID, width=1)
-d.rectangle([0, 0, 6, H], fill=ACCENT)
+spaced(d, (PAD, 52), 'SENIOR FULL-STACK ENGINEER · BEIRUT', mono, MUTED, 2.0)
 
-PAD = 76
+# The wordmark, as the header sets it when open: first name in ink, surname and stop in violet.
+track = -NAME_SIZE * 0.03
+spaced(d, (PAD - 8, 84), 'Ibrahim', name, INK, track)
+spaced(d, (PAD - 8, 236), 'Ismail.', name, ACCENT, track)
 
-# A tab bar, so the card is recognisably the same editor pane the page opens with.
-d.rectangle([PAD, 64, W - PAD, 104], fill=SURFACE)
-d.ellipse([PAD + 16, 79, PAD + 26, 89], fill=ACCENT)
-d.text((PAD + 38, 74), 'profile.ts', font=mono_sm, fill=HI)
-place = 'Beirut, Lebanon'
-d.text((W - PAD - 16 - d.textlength(place, font=mono_sm), 74), place, font=mono_sm, fill=LO)
+x = spaced(d, (PAD, 452), 'I build secure systems, ', line, MUTED, -0.6)
+spaced(d, (x, 452), 'end to end.', line, ACCENT, -0.6)
 
-d.text((PAD, 140), 'Ibrahim Ismail', font=display, fill=HI)
-
-# The pitch, as the masthead sets it: a block comment, server clause first.
-d.text((PAD, 268), '/**', font=mono_sm, fill=LO)
-for i, line in enumerate([
-    '* Authorization engines, service contracts and',
-    '* encrypted channels on the server.',
-    '* Extension platforms, native bridges and',
-    '* micro-frontends on the client.',
-]):
-    d.text((PAD, 302 + i * 36), line, font=mono, fill=HI)
-d.text((PAD, 450), '*/', font=mono_sm, fill=LO)
-
-# The status line, in the colours the page gives it.
-y = 508
-x = PAD
-for text, colour, font in (
-    ('const', KEY, mono),
-    (' status', ACCENT, mono),
-    (' = ', LO, mono),
-    ("'Open to senior engineering roles'", ADD, mono),
-):
-    d.text((x, y), text, font=font, fill=colour)
-    x += d.textlength(text, font=font)
-
-d.text((PAD, 556), 'ibrahimismail.dev', font=mono_sm, fill=LO)
+d.line([(PAD, 530), (W - PAD, 530)], fill=LINE, width=2)
+d.text((PAD, 558), 'ibrahimismail.dev', font=mono, fill=MUTED)
+monogram(im, right=W - PAD, baseline=586, cap=34)
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 im.save(OUT, 'PNG', optimize=True)

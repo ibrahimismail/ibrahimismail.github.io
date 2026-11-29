@@ -2,7 +2,6 @@
 import { defineConfig } from 'astro/config';
 
 import sitemap from '@astrojs/sitemap';
-import tailwindcss from '@tailwindcss/vite';
 
 // https://astro.build/config
 export default defineConfig({
@@ -12,12 +11,8 @@ export default defineConfig({
 
   build: {
     assets: 'assets',
-    // /cv.html, served at /cv. The default (/cv/index.html) makes Cloudflare redirect every
-    // link without a trailing slash, costing a round trip on each navigation and prefetch.
+    // /404.html rather than /404/index.html. The default makes Cloudflare redirect every
+    // link without a trailing slash, costing a round trip on each navigation.
     format: 'file',
-  },
-
-  vite: {
-    plugins: [tailwindcss()],
   },
 });

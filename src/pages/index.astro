@@ -1,5 +1,32 @@
 ---
-import Page from '../components/Page.astro';
+import Base from '../layouts/Base.astro';
+import Contact from '../sections/Contact.astro';
+import Experience from '../sections/Experience.astro';
+import Header from '../sections/Header.astro';
+import Hero from '../sections/Hero.astro';
+import Strengths from '../sections/Strengths.astro';
+import Work from '../sections/Work.astro';
 ---
 
-<Page />
+<Base>
+	<Header />
+	<main id="content" class="wrap">
+		<Hero />
+		<Work />
+		<Strengths />
+		<Experience />
+		<Contact />
+	</main>
+</Base>
+
+<style>
+	main {
+		padding-bottom: 3.5rem;
+	}
+
+	@media (min-width: 48rem) {
+		main {
+			padding-bottom: 5rem;
+		}
+	}
+</style>
