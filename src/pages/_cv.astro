@@ -1,0 +1,609 @@
+---
+/**
+ * The printable CV. CV.md at the repo root is the source of truth; this page only lays it out
+ * on a single US Letter sheet. Mounted at /cv in `astro dev` only (see astro.config.mjs).
+ * Open it in Chrome and print with margins "None" and "Background graphics" on.
+ *
+ * The header comes from CV.md's front matter. The body markdown renders as-is; the code below
+ * only adds structure around it (one <section> per `##`, one <article> per `###`) so the CSS
+ * has something to hold on to. If CV.md drifts from the expected shape, the content still
+ * renders, and a list of what to fix appears on screen (never in print).
+ */
+import '@fontsource-variable/space-grotesk/wght.css';
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
+
+import * as cv from '../../CV.md';
+
+type Contact = { text: string; href?: string };
+
+/** Problems with CV.md's shape. Shown on screen in dev, never printed. */
+const warnings: string[] = [];
+
+/* ── Header: front matter ─────────────────────────────────── */
+
+const fm = cv.frontmatter as { name?: unknown; title?: unknown; contact?: unknown };
+
+const name = typeof fm.name === 'string' ? fm.name : '';
+const title = typeof fm.title === 'string' ? fm.title : '';
+if (!name) warnings.push('Front matter: `name` is missing.');
+if (!title) warnings.push('Front matter: `title` is missing.');
+
+const toContact = (item: unknown): Contact => {
+	const text = String(item).trim();
+	if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return { text, href: `mailto:${text}` };
+	if (/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(text)) {
+		const bare = text.replace(/^https?:\/\//, '');
+		return { text: bare, href: text.startsWith('http') ? text : `https://${bare}` };
+	}
+	return { text };
+};
+
+const contact: Contact[] = Array.isArray(fm.contact) ? fm.contact.map(toContact) : [];
+if (!contact.length) warnings.push('Front matter: `contact` should be a list, one item per line.');
+
+/* ── Body: markdown ───────────────────────────────────────── */
+
+const strip = (html: string) => html.replace(/<[^>]+>/g, '').trim();
+const short = (text: string) => (text.length > 48 ? `${text.slice(0, 48)}…` : text);
+
+/**
+ * One `###` entry. Adds structure the CSS needs — company and role apart, dates and place
+ * apart — and says so when the markdown is not in the expected shape.
+ */
+const entry = (chunk: string) => {
+	const heading = chunk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/)?.[1] ?? '';
+	const label = short(strip(heading).split(/\s+—\s+/)[0]);
+	let out = chunk;
+
+	// `### Company — Role`
+	if (/\s+—\s+/.test(heading)) {
+		out = out.replace(
+			/<h3([^>]*)>([\s\S]*?)\s+—\s+([\s\S]*?)<\/h3>/,
+			'<h3$1><span class="org">$2</span><span class="role">$3</span></h3>',
+		);
+	} else {
+		warnings.push(`“${label}”: the heading should be “Company — Role”, with an em dash (—).`);
+	}
+
+	// `Place · Dates`, plain text, straight under the heading.
+	const meta = /(<\/h3>\s*)<p>([^<]*?)\s+·\s+([^·<]*?)<\/p>/;
+	const metaOk = meta.test(out);
+	if (metaOk) {
+		out = out.replace(meta, '$1<p class="when">$3</p><p class="where">$2</p>');
+	} else {
+		warnings.push(`“${label}”: the line under the heading should be plain “Place · Dates”.`);
+	}
+
+	// Any other paragraph outside the bullets is the description, and should be all italic.
+	let rest = out.replace(/<ul>[\s\S]*?<\/ul>/g, '');
+	// A malformed Place · Dates line is already reported; don't report it again here.
+	if (!metaOk) rest = rest.replace(/(<\/h3>\s*)<p>[\s\S]*?<\/p>/, '$1');
+	const loose = rest.match(/<p>[\s\S]*?<\/p>/g) ?? [];
+	for (const p of loose) {
+		if (!/^<p><em>(?:(?!<\/em>)[\s\S])*<\/em><\/p>$/.test(p)) {
+			warnings.push(`“${label}”: “${short(strip(p))}” should be a single *italic* line.`);
+		}
+	}
+
+	return `<article class="entry">${out}</article>`;
+};
+
+/** A section without `###` entries, such as Skills. Its bullets are all labelled or none are. */
+const plain = (title: string) => {
+	const items = title.match(/<li>[\s\S]*?<\/li>/g) ?? [];
+	const labelled = items.filter((li) => /^<li>(?:<p>)?<strong>/.test(li));
+	if (labelled.length && labelled.length < items.length) {
+		for (const li of items.filter((li) => !labelled.includes(li))) {
+			warnings.push(`“${short(strip(li))}” has no **Label:** like the lines around it.`);
+		}
+	}
+	return title;
+};
+
+const [summary, ...sections] = (await cv.compiledContent())
+	.replace(/<hr\s*\/?>/g, '')
+	.split(/(?=<h2)/);
+
+if (/<h1/.test(summary)) warnings.push('The name now lives in the front matter: remove the `#` heading.');
+if (!strip(summary)) warnings.push('There is no summary paragraph above the first `##` section.');
+
+const body = sections
+	.map((section) => {
+		const [title, ...entries] = section.split(/(?=<h3)/);
+		const inner = entries.length ? title + entries.map(entry).join('') : plain(title);
+		return `<section class="sec">${inner}</section>`;
+	})
+	.join('');
+
+for (const w of warnings) console.warn(`[cv] ${w}`);
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex, nofollow" />
+		<!-- Chrome uses the title as the default PDF filename. -->
+		<title>Ibrahim_Ismail_CV</title>
+	</head>
+	<body>
+		<div class="sheet">
+			<div class="cv">
+				<header class="head">
+					<h1>{name}</h1>
+					<p class="title">{title}</p>
+					<p class="contact">
+						{contact.map((c) => (c.href ? <a href={c.href}>{c.text}</a> : <span>{c.text}</span>))}
+					</p>
+					<div class="summary" set:html={summary} />
+				</header>
+				<Fragment set:html={body} />
+			</div>
+
+			<svg class="art art-foot" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">
+				<rect x="0" y="0" width="62" height="4" fill="var(--accent)"></rect>
+				<rect x="62" y="0" width="26" height="4" fill="var(--accent-2)"></rect>
+				<rect x="88" y="0" width="12" height="4" fill="var(--ink)"></rect>
+			</svg>
+		</div>
+
+		<aside class="notes">
+			{
+				warnings.length > 0 && (
+					<ul class="lint">
+						{warnings.map((w) => (
+							<li>{w}</li>
+						))}
+					</ul>
+				)
+			}
+			<p class="overflow" hidden></p>
+		</aside>
+
+		<script>
+			// Screen only: say when the content no longer fits one sheet.
+			const sheet = document.querySelector<HTMLElement>('.sheet')!;
+			const cv = document.querySelector<HTMLElement>('.cv')!;
+			const note = document.querySelector<HTMLElement>('.overflow')!;
+			const check = () => {
+				const limit = sheet.getBoundingClientRect().bottom - parseFloat(getComputedStyle(sheet).paddingBottom);
+				const over = cv.getBoundingClientRect().bottom - limit;
+				note.hidden = over <= 0.5;
+				note.textContent = `Overflows the page by ${Math.ceil(over)}px`;
+			};
+			new ResizeObserver(check).observe(cv);
+			document.fonts.ready.then(check);
+		</script>
+	</body>
+</html>
+
+<style is:global>
+	:root {
+		--ink: #141519;
+		--ink-2: #3a3d45;
+		--muted: #5a5f6a;
+		--line: #dedbd3;
+		--accent: #6b4fd8;
+		--accent-2: #b69cff;
+
+		--font-display: 'Space Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+		--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+		--font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+		--page-w: 8.5in;
+		--page-h: 11in;
+	}
+
+	@page {
+		size: letter;
+		margin: 0;
+	}
+
+	*,
+	*::before,
+	*::after {
+		box-sizing: border-box;
+	}
+
+	html {
+		-webkit-print-color-adjust: exact;
+		print-color-adjust: exact;
+	}
+
+	body {
+		margin: 0;
+		background: #e7e5df;
+		color: var(--ink);
+		font-family: var(--font-sans);
+		-webkit-font-smoothing: antialiased;
+	}
+
+	/* ── The sheet ─────────────────────────────────────────── */
+
+	.sheet {
+		position: relative;
+		width: var(--page-w);
+		height: var(--page-h);
+		margin: 0.5in auto;
+		padding: 0.44in 0.6in 0.42in;
+		background: #fff;
+		box-shadow:
+			0 1px 2px rgb(0 0 0 / 0.08),
+			0 12px 40px rgb(0 0 0 / 0.12);
+		overflow: hidden;
+	}
+
+	/* Screen-only notes: what to fix in CV.md, and whether it still fits. */
+
+	.notes {
+		position: fixed;
+		right: 1rem;
+		bottom: 1rem;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 0.5rem;
+		max-width: min(30rem, calc(100vw - 2rem));
+		font: 500 12px/1.45 var(--font-mono);
+	}
+
+	.lint {
+		margin: 0;
+		padding: 0.75rem 0.9rem 0.75rem 1.9rem;
+		border-radius: 6px;
+		background: #fff4d6;
+		color: #5c4300;
+		box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+	}
+
+	.lint li + li {
+		margin-top: 0.35rem;
+	}
+
+	.overflow {
+		margin: 0;
+		padding: 0.5rem 0.75rem;
+		border-radius: 6px;
+		background: #c62828;
+		color: #fff;
+		font-weight: 600;
+		line-height: 1;
+	}
+
+	@media print {
+		body {
+			background: none;
+		}
+		.sheet {
+			margin: 0;
+			box-shadow: none;
+		}
+		.notes {
+			display: none;
+		}
+	}
+
+	/* ── Art ───────────────────────────────────────────────── */
+
+	.art {
+		position: absolute;
+		pointer-events: none;
+	}
+
+	.art-foot {
+		left: 0;
+		bottom: 0;
+		width: 100%;
+		height: 5pt;
+	}
+
+	/* ── Type ──────────────────────────────────────────────── */
+
+	/*
+	 * No positioning or transforms inside .cv. Chrome writes PDF text in paint order, and
+	 * positioned or transformed boxes paint after everything else, so they would scramble
+	 * the reading order that ATS parsers see. Decorations here are backgrounds and empty
+	 * inline-blocks instead, and letter-spacing stays small so words stay whole.
+	 */
+	.cv {
+		font-size: 8.9pt;
+		line-height: 1.4;
+	}
+
+	.cv p,
+	.cv ul,
+	.cv h1,
+	.cv h2,
+	.cv h3 {
+		margin: 0;
+	}
+
+	.cv a {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	.cv strong {
+		font-weight: 600;
+	}
+
+	/* Header: name, title and contact from the front matter, then the summary. */
+
+	.head h1 {
+		font-family: var(--font-display);
+		font-size: 30pt;
+		font-weight: 600;
+		line-height: 1;
+		letter-spacing: -0.035em;
+	}
+
+	/* The site's accent full stop, drawn rather than typed so the name extracts cleanly. */
+	.head h1::after {
+		content: '';
+		display: inline-block;
+		width: 0.15em;
+		height: 0.15em;
+		margin-left: 0.06em;
+		border-radius: 50%;
+		background: var(--accent);
+	}
+
+	.head .title {
+		margin-top: 5pt;
+		font-family: var(--font-display);
+		font-size: 11.5pt;
+		color: var(--accent);
+	}
+
+	/* Name and title on the left, contact stacked on the right, summary underneath. */
+
+	.head {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		grid-template-rows: auto 1fr;
+		column-gap: 24pt;
+	}
+
+	.head > * {
+		grid-column: 1 / -1;
+	}
+
+	.head h1 {
+		grid-column: 1;
+		grid-row: 1;
+	}
+
+	.head .title {
+		grid-column: 1;
+		grid-row: 2;
+		align-self: start;
+	}
+
+	.head .contact {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+		align-self: start;
+		padding-right: 8pt;
+		border-right: 1.5pt solid var(--accent);
+		font-family: var(--font-mono);
+		font-size: 7.8pt;
+		line-height: 1.5;
+		text-align: right;
+		color: var(--muted);
+	}
+
+	.head .contact > * {
+		display: block;
+	}
+
+	.head .contact a {
+		color: var(--ink);
+	}
+
+	.head .summary {
+		margin-top: 12pt;
+		padding-top: 10pt;
+		border-top: 0.75pt solid var(--line);
+		font-size: 9.4pt;
+		line-height: 1.5;
+		color: var(--ink-2);
+	}
+
+	.head .summary p + p {
+		margin-top: 6pt;
+	}
+
+	/* Sections */
+
+	.sec {
+		margin-top: 12pt;
+	}
+
+	.sec h2 {
+		display: flex;
+		align-items: center;
+		gap: 7pt;
+		margin-bottom: 6pt;
+		font-family: var(--font-mono);
+		font-size: 7.4pt;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--accent);
+	}
+
+	.sec h2::before {
+		content: '';
+		width: 6.5pt;
+		height: 6.5pt;
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 0 10 5 5 10 0 5Z' fill='%236b4fd8'/%3E%3C/svg%3E")
+			center / contain no-repeat;
+	}
+
+	.sec h2::after {
+		content: '';
+		flex: 1;
+		height: 0.75pt;
+		background: linear-gradient(90deg, var(--accent-2), var(--line) 40%);
+	}
+
+	/* Experience entries: a rail with one node per role. */
+
+	.entry {
+		--rail: linear-gradient(var(--line), var(--line));
+		display: grid;
+		grid-template-columns: 1fr auto;
+		column-gap: 12pt;
+		align-items: baseline;
+		padding-left: 14pt;
+		padding-bottom: 7pt;
+		/* The rail runs through every entry; each node sits on top of it. */
+		background: var(--rail) 2.65pt 0 / 0.75pt 100% no-repeat;
+	}
+
+	.entry:first-of-type {
+		background-position-y: 8pt;
+	}
+
+	.entry:last-of-type {
+		padding-bottom: 0;
+		background-size: 0.75pt 6pt;
+	}
+
+	.entry > * {
+		grid-column: 1 / -1;
+	}
+
+	.entry h3 {
+		grid-column: 1;
+		font-family: var(--font-display);
+		font-size: 10.5pt;
+		font-weight: 400;
+		line-height: 1.3;
+	}
+
+	.entry h3::before {
+		content: '';
+		display: inline-block;
+		width: 6pt;
+		height: 6pt;
+		margin-left: -14pt;
+		margin-right: 8pt;
+		border: 1.1pt solid var(--accent);
+		border-radius: 50%;
+		background: #fff;
+		vertical-align: 0.5pt;
+	}
+
+	.entry:first-of-type h3::before {
+		background: var(--accent);
+	}
+
+	.entry .org {
+		font-weight: 600;
+	}
+
+	.entry .org::after {
+		content: '/';
+		margin: 0 6pt;
+		color: var(--accent-2);
+		font-weight: 400;
+	}
+
+	.entry .role {
+		color: var(--ink-2);
+	}
+
+	/* Row 1: company / role · dates. Row 2: what the company does · where. */
+
+	.entry h3 {
+		grid-row: 1;
+	}
+
+	.entry .when,
+	.entry .where {
+		grid-column: 2;
+		justify-self: end;
+		font-family: var(--font-mono);
+		font-size: 7.2pt;
+		color: var(--muted);
+		white-space: nowrap;
+	}
+
+	.entry .when {
+		grid-row: 1;
+		color: var(--ink-2);
+	}
+
+	.entry .where {
+		grid-row: 2;
+	}
+
+	.entry p:has(> em:only-child) {
+		grid-column: 1;
+		grid-row: 2;
+		margin-top: 1pt;
+		font-size: 8.4pt;
+		color: var(--muted);
+	}
+
+	.entry ul {
+		margin-top: 4pt;
+	}
+
+	/* Lists */
+
+	.cv ul {
+		padding: 0;
+		list-style: none;
+	}
+
+	.cv li {
+		padding-left: 10pt;
+		color: var(--ink-2);
+	}
+
+	.cv li + li {
+		margin-top: 2pt;
+	}
+
+	/* Bullets separated by blank lines come out wrapped in <p>; keep them on the marker's line. */
+	.cv li > p {
+		display: inline;
+	}
+
+	.cv li::before {
+		content: '';
+		display: inline-block;
+		width: 4pt;
+		height: 1.2pt;
+		margin-left: -10pt;
+		margin-right: 6pt;
+		background: var(--accent);
+		vertical-align: 0.25em;
+	}
+
+	/* Skills: a label column with the list hanging beside it. */
+
+	.sec:not(:has(.entry)) li:has(> strong:first-child, > p:first-child > strong:first-child) {
+		--label: 1.3in;
+		padding-left: calc(10pt + var(--label));
+		text-indent: calc(-1 * var(--label));
+	}
+
+	.sec:not(:has(.entry)) li > strong:first-child,
+	.sec:not(:has(.entry)) li > p:first-child > strong:first-child {
+		display: inline-block;
+		/* Less the space after the label (0.28em in Inter), so wrapped lines align. */
+		width: calc(var(--label) - 0.28em);
+		text-indent: 0;
+		color: var(--ink);
+		white-space: nowrap;
+	}
+
+	.sec:not(:has(.entry)) > p {
+		color: var(--ink-2);
+	}
+</style>
